@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eyeo"
+dynamic = ["version"]
+description = "Keep individual secrets hidden inside ordinary JSON files, so that tools and AI agents do not read them by accident"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{name = "gigaroai"}]
+dependencies = ["cryptography"]
+keywords = ["secrets", "configuration", "json", "encryption", "masking", "ai-agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: Utilities",
+]
+
+[project.optional-dependencies]
+yaml = ["PyYAML"]
+
+[project.scripts]
+eyeo = "eyeo:main"
+
+[tool.setuptools]
+py-modules = ["eyeo"]
+
+[tool.setuptools.dynamic]
+version = {attr = "eyeo.__version__"}
