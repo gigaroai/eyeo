@@ -1,0 +1,47 @@
+# Publishes the package to PyPI through trusted publishing: PyPI trusts this workflow in this
+# repository, so no token or password exists anywhere. Started by hand (Actions -> release ->
+# Run workflow); it builds what is on the chosen branch and uploads that version.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install build tools and the dependency
+        run: python -m pip install --upgrade pip build twine cryptography
+      - name: Run the tests on what is about to be released
+        run: python test_eyeo.py
+      - name: Build the sdist and the wheel
+        run: python -m build
+      - name: Check the package metadata
+        run: python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write      # the short-lived identity PyPI checks; nothing else is granted
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
