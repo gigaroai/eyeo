@@ -86,6 +86,10 @@ eyeo will not make that choice for you.
 
 **The hidden values are gone.** eyeo keeps the phrase nowhere and cannot recover it; nobody can.
 
+## Credits
+
+eyeo is maintained by Nico Rowe, with the gigaro.ai crew.
+
 ## More
 
 - [REFERENCE.md](REFERENCE.md) -- every command and option, keys and their policies, the Python
