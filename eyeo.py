@@ -34,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+import warnings
 from datetime import date
 from pathlib import Path
 
@@ -101,6 +102,22 @@ def fail(code, message):
 
 def warn(message):
     print(f"{PROG}: warning: {message}", file=sys.stderr)
+
+
+class AccessNotCheckedWarning(UserWarning):
+    """Issued on Windows where eyeo on POSIX would set or check a key file's or an unlock file's
+    mode: there it cannot, and says so instead of staying silent (SPEC 10.6)."""
+
+
+_ACCESS_NOTICE = ("on Windows eyeo does not set or check who can read key files and unlock files, so other "
+                  "accounts may be able to read them. Check the access control list (ACL) of these files and "
+                  "of the folders they are in")
+
+
+def _access_not_checked():
+    """Windows: the notice of SPEC 10.6. One fixed text from one place, so that Python's default
+    warning filter shows it once per process however many files are met."""
+    warnings.warn(_ACCESS_NOTICE, AccessNotCheckedWarning, stacklevel=1)
 
 
 def typename(v):
@@ -484,7 +501,8 @@ def _parse_policy(doc, path):
 
 
 def _load_key_file(path, keyid):
-    """Key file -> _Key. Warns on stderr when group/others can read it."""
+    """Key file -> _Key. Warns on stderr when group/others can read it; on Windows, where that
+    cannot be told, the notice of SPEC 10.6 instead."""
     path = Path(path)
     try:
         doc = json.loads(path.read_bytes().decode("utf-8"))
@@ -505,9 +523,12 @@ def _load_key_file(path, keyid):
     if len(raw) != ALGOS[doc["algo"]]["key"]:
         fail("crypto", f"key file {path}: key is {len(raw)} bytes, {doc['algo']} needs {ALGOS[doc['algo']]['key']}")
     rule = _parse_policy(doc, path)
-    mode = _mode(path)
-    if mode is not None and mode & 0o077:
-        warn(f"key file {path} is readable by group or others ({mode:04o}); expected 0600")
+    if _WINDOWS:
+        _access_not_checked()
+    else:
+        mode = _mode(path)
+        if mode & 0o077:
+            warn(f"key file {path} is readable by group or others ({mode:04o}); expected 0600")
     return _Key(keyid, path, raw, rule)
 
 
@@ -595,7 +616,9 @@ def read_unlock_file(path):
     text = _chomp(text)
     if text == "":
         fail("usage", f"unlock file {path} is empty")
-    if mode is not None and mode & 0o077:
+    if _WINDOWS:
+        _access_not_checked()
+    elif mode & 0o077:
         warn(f"unlock file {path} is readable by group or others ({mode:04o}); expected 0600")
     return text
 
@@ -832,6 +855,8 @@ def keygen(keyid, dir=None, require="secret", unlock=None, kdf=None):
                                     "check": base64.b64encode(check).decode("ascii")}}
     if not _create_private(target, (json.dumps(doc, indent=2) + "\n").encode("utf-8")):
         fail("blocked", f"refusing to overwrite existing key file {target}")
+    if _WINDOWS:    # the new file is not 0600 there: the folder's ACL decides (SPEC 10.6)
+        _access_not_checked()
     return target
 
 
@@ -1459,11 +1484,14 @@ class Store:
                     no_key += 1
                 else:
                     failed += 1
-        return {"store": self.name, "file": str(self.file), "mode": _mode_text(real),
-                "keys": keys,
-                "hidden": {"total": len(hidden), "verified": verified, "failed": failed, "unreadable": unreadable,
-                           "no_key": no_key},
-                "plain_strings": len(plain)}
+        report = {"store": self.name, "file": str(self.file), "mode": _mode_text(real)}
+        if _WINDOWS:    # no modes there, and no check of who can read the files (SPEC 10.6)
+            report["permissions_checked"] = False
+        report.update(keys=keys,
+                      hidden={"total": len(hidden), "verified": verified, "failed": failed, "unreadable": unreadable,
+                              "no_key": no_key},
+                      plain_strings=len(plain))
+        return report
 
     # -- read ------------------------------------------------------------------------------
     def show(self, path="", values="masked", ack=None):
@@ -2347,6 +2375,24 @@ def _pick_format(flag):
     return fmt
 
 
+@contextlib.contextmanager
+def _notices_as_warnings():
+    """For one CLI run: the library's AccessNotCheckedWarning becomes an ordinary eyeo warning line
+    on stderr (SPEC 6), at most once, whatever warning filters the Python running eyeo has.
+    Other warnings are shown the way Python shows them. Everything is put back afterwards."""
+    with warnings.catch_warnings():
+        show = warnings.showwarning
+
+        def show_eyeo(message, category, filename, lineno, file=None, line=None):
+            if issubclass(category, AccessNotCheckedWarning):
+                warn(str(message))
+            else:
+                show(message, category, filename, lineno, file, line)
+        warnings.simplefilter("default", AccessNotCheckedWarning)
+        warnings.showwarning = show_eyeo
+        yield
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:  # bare `eyeo`: the short guide, on stderr (stdout carries results only), exit 2
@@ -2363,7 +2409,8 @@ def main(argv=None):
         err_fmt = fmt
         if a.verb is None:
             fail("usage", "no verb given; see eyeo --help")
-        return a.func(a, fmt) or 0
+        with _notices_as_warnings():
+            return a.func(a, fmt) or 0
     except EyeoError as e:
         return report_error(e, err_fmt)
     except KeyboardInterrupt:
