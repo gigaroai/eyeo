@@ -9,6 +9,15 @@ isolation (os.environ is patched for the duration of each test).
 The suite runs on Linux, macOS and Windows. Where a test is about something only POSIX has
 (file modes, ownership, a POSIX shell as the child process) it is skipped on Windows with the
 reason; TestPlatform and TestExecPortable cover the platform-dependent code on every system.
+
+Key derivation in tests. A key with an unlock string costs one scrypt run per operation, at the
+shipped cost about as much as starting the process. Most tests here are not about that cost, so
+they run with a far cheaper one (FAST_KDF). The cheap setting exists only in this file: in-process
+it is a mock.patch of two constants of the imported module, and a child process is started through
+a launcher (_FAST_CLI) that sets the same two constants before calling eyeo.main(). eyeo.py has no
+option, environment variable or file field that does this, and the shipped eyeo refuses a key file
+written at the cheap cost (TestShippedKdf). Tests that are about the shipped numbers are marked
+@shipped_kdf and run the unmodified eyeo.py.
 """
 import base64
 import hashlib
@@ -79,6 +88,21 @@ ENV_VARS = ("EYEO_PATH", "EYEO_KEY_PATH", "EYEO_FORMAT", "EYEO_ACK", "EYEO_UNLOC
 UNLOCK = "correct horse EXAMPLE"   # an unlock string for tests of the key policy (SPEC 9)
 BAD = "eyeo:AAAA"       # an eyeo value no copy can read: far too short
 
+# -- key derivation cost, for tests only (see the module docstring) ----------------------
+SHIPPED_KDF = {"n": 1 << 15, "r": 8, "p": 1}    # written out here on purpose: a change in eyeo.py must fail a test
+SHIPPED_N_RANGE = (1 << 14, 1 << 20)
+FAST_KDF = {"n": 1 << 4, "r": 8, "p": 1}        # far below what the shipped eyeo accepts in a key file
+_FAST = {"SCRYPT_DEFAULT": FAST_KDF, "SCRYPT_N": (FAST_KDF["n"], SHIPPED_N_RANGE[1])}
+_FAST_CLI = ("import sys; sys.path.insert(0, {here!r}); import eyeo; "
+             "eyeo.SCRYPT_DEFAULT = {SCRYPT_DEFAULT!r}; eyeo.SCRYPT_N = {SCRYPT_N!r}; "
+             "sys.exit(eyeo.main())").format(here=str(HERE), **_FAST)
+
+
+def shipped_kdf(test):
+    """Marks a test that must see the key derivation exactly as shipped: nothing patched, eyeo.py run as it is."""
+    test.shipped_kdf = True
+    return test
+
 
 def b64u(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
@@ -116,6 +140,13 @@ class Base(unittest.TestCase):
         for v in ENV_VARS:
             os.environ.pop(v, None)
         self.addCleanup(self._tmp.cleanup)
+        # cheap key derivation unless the test is marked @shipped_kdf (module docstring)
+        self.fast_kdf = not getattr(getattr(self, self._testMethodName), "shipped_kdf", False)
+        if self.fast_kdf:
+            for name, value in _FAST.items():
+                patcher = mock.patch.object(eyeo, name, dict(value) if isinstance(value, dict) else value)
+                patcher.start()
+                self.addCleanup(patcher.stop)
 
     # -- subprocess helpers -------------------------------------------------------------
     def _env(self, env):
@@ -129,16 +160,20 @@ class Base(unittest.TestCase):
                 e[k] = v
         return e
 
+    def _cli(self, *args):
+        """The command line of one eyeo run: eyeo.py itself, or the launcher with the cheap key derivation."""
+        return [sys.executable, "-c", _FAST_CLI, *args] if self.fast_kdf else [sys.executable, EYEO, *args]
+
     def run_eyeo(self, *args, stdin=None, env=None, cwd=None):
         # bytes both ways, UTF-8 by hand: text mode would turn "\n" into "\r\n" on Windows, and decode by locale
-        r = subprocess.run([sys.executable, EYEO, *args], cwd=str(cwd or self.work),
+        r = subprocess.run(self._cli(*args), cwd=str(cwd or self.work),
                            input=None if stdin is None else stdin.encode("utf-8"),
                            capture_output=True, env=self._env(env))
         r.stdout, r.stderr = r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
         return r
 
     def run_bytes(self, *args, stdin=b"", env=None):
-        return subprocess.run([sys.executable, EYEO, *args], cwd=str(self.work), input=stdin,
+        return subprocess.run(self._cli(*args), cwd=str(self.work), input=stdin,
                               capture_output=True, env=self._env(env))
 
     def ok(self, *args, **kw):
@@ -1513,6 +1548,45 @@ class PolicyBase(Base):
         return self.store_file(name).read_bytes()
 
 
+class TestShippedKdf(PolicyBase):
+    """The cheap key derivation of this file stays in this file (module docstring)."""
+
+    @shipped_kdf
+    def test_the_shipped_numbers(self):
+        self.assertEqual(eyeo.SCRYPT_DEFAULT, SHIPPED_KDF)
+        self.assertEqual(eyeo.SCRYPT_N, SHIPPED_N_RANGE)
+        self.assertEqual(eyeo.SCRYPT_P, (1, 16))
+        self.assertLess(FAST_KDF["n"], SHIPPED_N_RANGE[0])
+        self.secret_key()       # eyeo.py as it is, started the ordinary way
+        rule = self.key_doc("ids")["policy"]["reveal"]
+        self.assertEqual({k: rule[k] for k in ("n", "r", "p")}, SHIPPED_KDF)
+        doc = self.key_doc("ids")
+        for n in (1024, SHIPPED_N_RANGE[0] >> 1, SHIPPED_N_RANGE[1] << 1):
+            self.put_key_doc("ids", {**doc, "policy": {"reveal": {**rule, "n": n}}})
+            err = self.fails(4, "crypto", "policy", "ids")
+            self.assertIn("scrypt parameter n", err["message"])
+
+    def test_the_shipped_eyeo_refuses_a_key_made_at_the_test_cost(self):
+        self.secret_key()
+        self.ok("set", "ids", "a", SECRET, env=self.U)
+        self.assertEqual(self.key_doc("ids")["policy"]["reveal"]["n"], FAST_KDF["n"])
+        self.assertEqual(self.ok("reveal", "ids", "a", env=self.U).stdout, SECRET + "\n")
+        before = self.snapshot("ids")
+        self.fast_kdf = False       # from here on: eyeo.py itself
+        for args in (("reveal", "ids", "a"), ("set", "ids", "b", "x"), ("policy", "ids")):
+            err = self.fails(4, "crypto", *args, env=self.U)
+            self.assertIn("scrypt parameter n", err["message"])
+        self.assertEqual(self.snapshot("ids"), before)
+        with mock.patch.multiple(eyeo, SCRYPT_DEFAULT=dict(SHIPPED_KDF), SCRYPT_N=SHIPPED_N_RANGE):
+            with self.assertRaises(eyeo.EyeoError) as cm:
+                eyeo.open("ids", unlock={"ids": UNLOCK}).reveal("a")
+            self.assertEqual(cm.exception.code, "crypto")
+            with self.assertRaises(eyeo.EyeoError) as cm:   # nor does the library make one when asked
+                eyeo.keygen("weak", unlock={"weak": UNLOCK}, kdf={"n": FAST_KDF["n"]})
+            self.assertEqual(cm.exception.code, "usage")
+        self.assertFalse((self.keys / "weak.key").exists())
+
+
 class TestKeygenDefault(PolicyBase):
     """A new key needs an unlock string unless the caller says otherwise, at keygen."""
 
@@ -1530,6 +1604,7 @@ class TestKeygenDefault(PolicyBase):
         self.assertEqual(cm.exception.code, "usage")
         self.assertFalse(self.cfg.exists())
 
+    @shipped_kdf
     def test_keygen_with_the_string_writes_policy_and_check(self):
         r = self.secret_key()
         self.assertEqual(r["require"], "secret")
@@ -1663,7 +1738,7 @@ class TestPolicyParsing(PolicyBase):
             ("secret without kdf", {"reveal": {k: v for k, v in r.items() if k != "kdf"}}),
             ("unknown kdf", {"reveal": {**r, "kdf": "argon2id"}}),
             ("n not a power of two", {"reveal": {**r, "n": 30000}}),
-            ("n too small", {"reveal": {**r, "n": 1024}}),
+            ("n too small", {"reveal": {**r, "n": eyeo.SCRYPT_N[0] >> 1}}),    # the shipped bound: TestShippedKdf
             ("n too large", {"reveal": {**r, "n": 1 << 21}}),
             ("n a string", {"reveal": {**r, "n": "32768"}}),
             ("n a boolean", {"reveal": {**r, "n": True}}),
@@ -1898,6 +1973,7 @@ class TestSecret(PolicyBase):
         with self.assertRaises(Exception):
             TestVectors.independent_decrypt(base64.b64decode(rule["check"]), stored)
 
+    @shipped_kdf
     def test_shape_verbs_work_without_the_string(self):
         self.ok("ls", "ids")
         self.assertEqual(self.okj("ls", "ids", "a")["entries"][0]["keyid"], "ids")
