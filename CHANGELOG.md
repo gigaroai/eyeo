@@ -6,12 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- On Windows, eyeo now says that it does not set or check who can read key files and unlock
-  files. Where it sets or checks a file mode on Linux and macOS -- creating a key, loading a key
-  file, reading an unlock file -- it prints a notice on stderr, once per run, that points to the
-  files' access control list (ACL). `eyeo doctor` reports `"permissions_checked": false` there. In
-  the library the notice is a warning of the new category `eyeo.AccessNotCheckedWarning`. Nothing
-  else changes on Windows, and nothing changes on Linux and macOS.
+- On Windows, eyeo now says that it does not set or check who can read key files, unlock files
+  and files written by `reveal --out`. Where it sets or checks a file mode on Linux and macOS --
+  creating a key, loading a key file, reading an unlock file, writing a `reveal --out` file -- it
+  prints a notice on stderr, once per run, that points to the files' access control list (ACL).
+  `eyeo doctor` reports `"permissions_checked": false` there. In the library the notice is a
+  warning of the new category `eyeo.AccessNotCheckedWarning`. Nothing else changes on Windows,
+  and nothing changes on Linux and macOS.
 
 ## [0.1.1] - 2026-12-03
 

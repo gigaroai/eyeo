@@ -129,9 +129,9 @@ and a store or key file written on one system opens on the others. What differs 
 - **eyeo does not set or check file permissions on Windows.** On Linux and macOS its files are created
   with mode 0600 and a key file that others can read draws a warning. Windows has no such modes: who
   can read a store or a key file is decided by the permissions of the directory it is in.
-- **It says so.** On Windows, a command that creates or loads a key file or reads an unlock file prints a
-  notice on stderr, once per run: other accounts may be able to read these files; check their access
-  control list (ACL) and that of their folders. `eyeo doctor` reports `"permissions_checked": false`.
+- **It says so.** On Windows, a command that creates or loads a key file, reads an unlock file or writes a
+  `reveal --out` file prints a notice on stderr, once per run: other accounts may be able to read these
+  files; check their access control list (ACL) and that of their folders. Store files draw no notice. `eyeo doctor` reports `"permissions_checked": false`.
   The library issues the same notice as a Python warning of category `eyeo.AccessNotCheckedWarning`.
   Nothing of this happens on Linux and macOS.
 - Lists in `EYEO_PATH`, `EYEO_KEY_PATH` and `EYEO_UNLOCK_FILE` are separated by `;` instead of `:`.

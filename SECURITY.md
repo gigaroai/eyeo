@@ -34,7 +34,9 @@ plaintext appears only when somebody asks for it by name (`reveal`).
   keys in a store, and which values are hidden: all of that is readable by design.
 - Other users of the machine, beyond what the file permissions give. On Linux and macOS eyeo
   creates its files with mode 0600 and warns about a key file others can read. On Windows it sets
-  and checks nothing: the permissions of the directory decide (SPEC.md, section 10).
+  and checks nothing -- the permissions of the directory decide -- and says so: a notice on stderr
+  where it would have set or checked the mode of a key file, an unlock file or a `reveal --out`
+  file (SPEC.md, section 10).
 - Memory, swap, shell history, process environments. A value handed to a program is in that
   program's environment for as long as it runs.
 
