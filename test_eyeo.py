@@ -59,11 +59,9 @@ WINDOWS = os.name == "nt"
 SEP = os.pathsep        # between the entries of $EYEO_PATH, $EYEO_KEY_PATH and $EYEO_UNLOCK_FILE
 MODE_0600 = None if WINDOWS else "0600"     # what `doctor` reports as the mode of a private file (SPEC 10)
 
-# The Windows notice (SPEC 10.6) as the CLI prints it, and what a run that loads a key file or reads an
-# unlock file therefore has on stderr on this system: the notice on Windows, nothing on POSIX. The line
-# ends the platform's way: warnings go through Python's text layer (SPEC 10.2).
+# The Windows notice (SPEC 10.6) as the CLI prints it after `keygen` or `reveal --out`. The line ends
+# the platform's way: warnings go through Python's text layer (SPEC 10.2).
 NOTICE_LINE = f"eyeo: warning: {eyeo._ACCESS_NOTICE}{os.linesep}"
-NOTICE = NOTICE_LINE if WINDOWS else ""
 
 posix_modes = unittest.skipIf(WINDOWS, "file modes and ownership are POSIX; on Windows the directory's ACL decides")
 needs_sh = unittest.skipIf(WINDOWS, "the child process here is a POSIX shell; TestExecPortable covers exec everywhere")
@@ -1218,7 +1216,7 @@ class TestMask(Base):
         self.ok("set", "house", "long", "pass1word")
         r = self.mask("a pass1word and pass1 end\n")
         self.assertEqual(r.stdout, "a [hidden:long] and [hidden:short] end\n")
-        self.assertEqual(r.stderr, NOTICE)
+        self.assertEqual(r.stderr, "")
 
     def test_token_min_len_and_ignore_case(self):
         self.ok("set", "house", "k", SECRET)
@@ -1933,7 +1931,7 @@ class TestOldKeyFiles(PolicyBase):
         self.assertEqual(runs[-1].stdout, SECRET)
         self.assertEqual(runs[-2].stdout, "x [hidden:a] y\n")
         for r in runs:
-            self.assertEqual(r.stderr, NOTICE, "no warning, no note on stderr for a key without a policy")
+            self.assertEqual(r.stderr, "", "no warning, no note on stderr for a key without a policy")
         rep = json.loads(runs[6].stdout)
         self.assertEqual(rep["keys"], [{"keyid": "old", "file": str(self.keys / "old.key"), "found": True,
                                         "mode": MODE_0600, "require": None}])
@@ -2205,7 +2203,7 @@ class TestSecret(PolicyBase):
         self.assertEqual(self.ok("reveal", "ids", "a", "--unlock-file", f"ids={f}").stdout, SECRET + "\n")
         env = {"EYEO_UNLOCK_FILE": f"other=/nonexistent{SEP}ids={f}"}
         r = self.ok("reveal", "ids", "a", env=env)
-        self.assertEqual((r.stdout, r.stderr), (SECRET + "\n", NOTICE))
+        self.assertEqual((r.stdout, r.stderr), (SECRET + "\n", ""))
         self.ok("set", "ids", "b", "two", env=env)
         self.ok("doctor", "ids", "--unlock-file", f"ids={f}")
         self.assertEqual(self.ok("mask", "ids", "--unlock-file", f"ids={f}", stdin=SECRET).stdout, "[hidden:a]")
@@ -2767,7 +2765,7 @@ class TestExecPortable(Base):
 
     def test_env_injection(self):
         r = self.py("put(str(len(os.environ['PW'])))", "PW=ha.password")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, str(len(SECRET)), NOTICE))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, str(len(SECRET)), ""))
         r = self.py("put(os.environ['PW'])", "PW=ha.password", extra=["--no-mask"])
         self.assertEqual(r.stdout, SECRET)
         r = self.py("put(os.environ['CFG'])", "CFG=cfg", extra=["--no-mask"])          # non-strings: compact JSON
@@ -2788,10 +2786,10 @@ class TestExecPortable(Base):
         r = self.py(code, "PW=ha.password")
         self.assertEqual(r.stdout, "key=[hidden:ha.password]\ntwice [hidden:ha.password] [hidden:ha.password]\n"
                                    "no newline at end [hidden:ha.password]")
-        self.assertEqual(r.stderr, NOTICE + "err=[hidden:ha.password]\n")
+        self.assertEqual(r.stderr, "err=[hidden:ha.password]\n")
         r = self.py(code, "PW=ha.password", extra=["--no-mask"])
         self.assertIn(SECRET, r.stdout)
-        self.assertEqual(r.stderr, NOTICE + f"err={SECRET}\n")
+        self.assertEqual(r.stderr, f"err={SECRET}\n")
 
     def test_masking_rules(self):
         self.assertEqual(self.py("put(os.environ['S'])", "S=short").stdout, "ab")       # shorter than 3: not masked
@@ -2804,9 +2802,9 @@ class TestExecPortable(Base):
 
     def test_stdin_is_inherited_and_exec_adds_nothing(self):
         r = self.py("put(sys.stdin.buffer.read().decode('utf-8'))", "PW=ha.password", stdin="hello from stdin\n")
-        self.assertEqual((r.stdout, r.stderr), ("hello from stdin\n", NOTICE))
+        self.assertEqual((r.stdout, r.stderr), ("hello from stdin\n", ""))
         r = self.py("pass", "PW=ha.password")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", NOTICE))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_a_command_that_cannot_be_started_is_exit_3(self):
         self.fails(3, "not_found", "exec", "house", "--env", "A=open", "--", str(self.root / "no-such-program"))
@@ -3084,12 +3082,12 @@ class TestPlatform(Base):
             self.assertEqual(eyeo.read_unlock_file(unlock), "some string EXAMPLE")
             rep = store.doctor()
         self.assertIsNone(rep["mode"])
-        self.assertIs(rep["permissions_checked"], False)
+        self.assertIs(rep["permissions_checked"], False)        # doctor is where the state is shown
         self.assertIsNone(rep["keys"][0]["mode"])
         self.assertEqual(rep["hidden"]["verified"], 2)
-        self.assertTrue(seen, "what is not checked is said, not passed over (SPEC 10.6)")
+        self.assertEqual(seen, [], "loading, reading and store writes: no notice (SPEC 10.6)")
 
-    # -- saying so: the notice where a mode would have been set or checked (SPEC 10.6) -------------
+    # -- the notice when a file sensitive in the clear has been created (SPEC 10.6) ---------------
     @contextlib.contextmanager
     def notices(self, action="always"):
         """The AccessNotCheckedWarnings issued inside the block, under the warning filter `action`."""
@@ -3103,112 +3101,94 @@ class TestPlatform(Base):
         text = eyeo._ACCESS_NOTICE
         self.assertTrue(text.isascii())
         self.assertNotIn("\n", text)
-        for needed in ("Windows", "key files", "unlock files", "reveal --out", "other accounts",
-                       "access control list (ACL)"):
+        for needed in ("Windows", "cannot restrict who may read", "just written", "access control list (ACL)",
+                       "folder"):
             self.assertIn(needed, text)
         self.assertTrue(issubclass(eyeo.AccessNotCheckedWarning, UserWarning))
 
-    def test_windows_library_warns_where_posix_would_set_or_check_a_mode(self):
+    def test_windows_library_keygen_warns_once(self):
         unlock = self.root / "u.txt"
         unlock.write_bytes((UNLOCK + "\n").encode())
         self.windows()
         with self.notices() as seen:
             eyeo.keygen("plain", require=None)              # a key file created
         self.assertEqual(len(seen), 1, "keygen")
-        with self.notices() as seen:
-            self.assertEqual(eyeo.read_unlock_file(unlock), UNLOCK)     # an unlock file read
-        self.assertEqual(len(seen), 1, "read_unlock_file")
-        with self.notices() as seen:
-            self.assertEqual(eyeo.key_policy("plain")["require"], None)  # a key file loaded
-        self.assertEqual(len(seen), 1, "key_policy")
-        for w in seen:
-            self.assertEqual(str(w.message), eyeo._ACCESS_NOTICE)
-            self.assertEqual(Path(w.filename).name, "eyeo.py", "issued from one place in eyeo.py")
-        store = eyeo.open("plain")
-        with self.notices() as seen:
-            store.set("a", SECRET)
-            self.assertEqual(store.reveal("a"), SECRET)
-        self.assertEqual(len(seen), 2, "every key file load issues it; the filter decides what is shown")
-        # Python's default filter: once, however often a key file or an unlock file is met
+        self.assertEqual(str(seen[0].message), eyeo._ACCESS_NOTICE)
+        self.assertEqual(Path(seen[0].filename).name, "eyeo.py", "issued from one place in eyeo.py")
+        # Python's default filter: once per process, however many files are written
         with self.notices("default") as seen:
+            eyeo.keygen("two", require=None)
             eyeo.keygen("ids", unlock={"ids": UNLOCK})
-            with mock.patch.dict(os.environ, {"EYEO_UNLOCK_FILE": f"ids={unlock}"}):
-                ids = eyeo.open("ids")
-                ids.set("a", SECRET)
-                self.assertEqual(ids.reveal("a"), SECRET)
-            store.doctor()
-            eyeo.read_unlock_file(unlock)
         self.assertEqual(len(seen), 1)
         # the caller's filters apply, as to any warning
         with self.notices("ignore") as seen:
-            self.assertEqual(store.reveal("a"), SECRET)
+            eyeo.keygen("three", require=None)
         self.assertEqual(seen, [])
         with warnings.catch_warnings():
             warnings.simplefilter("error", eyeo.AccessNotCheckedWarning)
             with self.assertRaises(eyeo.AccessNotCheckedWarning):
-                store.reveal("a")
-        # where nothing has a mode to set or check, nothing is said
-        with self.notices() as seen:
-            self.assertEqual(store.show(), {"a": "eyeo:hidden"})
-            self.assertEqual(store.ls()[0]["path"], "a")
-            store.set("p", "plain", hidden=False)
-            store.delete("p")
-            bare = eyeo.open("nothing-hidden")
-            bare.set("p", "plain", hidden=False)
-            rep = bare.doctor()                             # no key to load: the report alone says it
+                eyeo.keygen("four", require=None)
+        self.assertTrue((self.keys / "four.key").is_file(), "the warning comes after the file is written")
+        # a keygen that writes nothing says nothing
+        with self.notices() as seen, self.assertRaises(eyeo.EyeoError):
+            eyeo.keygen("plain", require=None)
         self.assertEqual(seen, [])
-        self.assertEqual((rep["keys"], rep["permissions_checked"]), ([], False))
 
-    def test_windows_cli_says_it_once_on_stderr_and_never_in_the_data(self):
+    def test_windows_cli_keygen_says_it_once_on_stderr_and_never_in_the_data(self):
         self.windows()
         f = self.root / "u.txt"
         f.write_bytes((UNLOCK + "\n").encode())
         r = self.ok("keygen", "ids", "--unlock-file", f"ids={f}")       # an unlock file read AND a key file made
         self.assertEqual(r.stderr, NOTICE_LINE, "once per run")
         self.assertEqual(json.loads(r.stdout)["require"], "secret")
-        u = ["--unlock-file", f"ids={f}"]
-        self.assertEqual(self.ok("set", "ids", "q", "plain", "--plain").stderr, "")    # no key needed: nothing said
-        for args in (("set", "ids", "a", SECRET, *u), ("hide", "ids", "q", *u), ("reveal", "ids", "a", *u),
-                     ("show", "ids", "--values", "reveal", *u), ("get", "ids", "a", "--values", "reveal", *u),
-                     ("import", "ids", "c", "--stdin", *u), ("policy", "ids"), ("doctor", "ids", *u)):
-            r = self.ok(*args, stdin='{"x": "y"}' if "import" in args else None)
-            self.assertEqual(r.stderr, NOTICE_LINE, args)
-            self.assertNotIn(eyeo._ACCESS_NOTICE, r.stdout, args)
-        self.assertEqual(self.ok("reveal", "ids", "a", *u).stdout, SECRET + "\n")
-        r = self.ok("mask", "ids", "a", *u, stdin=f"x {SECRET} y\n")
-        self.assertEqual((r.stdout, r.stderr), ("x [hidden:a] y\n", NOTICE_LINE))
-        # doctor says it in its own data, in every format
-        rep = json.loads(self.ok("doctor", "ids", *u).stdout)
-        self.assertEqual(list(rep)[:4], ["store", "file", "mode", "permissions_checked"])
-        self.assertEqual((rep["mode"], rep["permissions_checked"], rep["keys"][0]["mode"]), (None, False, None))
-        self.assertIn("permissions_checked: false", self.ok("--format", "text", "doctor", "ids", *u).stdout)
-        if HAVE_YAML:
-            self.assertIn("permissions_checked: false", self.ok("--format", "yaml", "doctor", "ids", *u).stdout)
-        # a failure is still the one error object, the notice beside it on stderr
-        self.fails(4, "crypto", "reveal", "ids", "a", env={"EYEO_UNLOCK": "ids=wrong EXAMPLE"})
-        # no key file, no unlock file: nothing to say
-        for args in (("ls", "ids"), ("show", "ids"), ("show", "ids", "--values", "raw"), ("del", "ids", "c", "--force"),
-                     ("set", "ids", "p", "plain", "--plain"), ("hint",)):
-            self.assertEqual(self.ok(*args).stderr, "", args)
+        r = self.ok("keygen", "plain", "--unprotected")
+        self.assertEqual(r.stderr, NOTICE_LINE)
+        self.assertNotIn(eyeo._ACCESS_NOTICE, r.stdout)
+        self.fails(5, "blocked", "keygen", "plain", "--unprotected")    # nothing written ...
+        r = self.run_eyeo("keygen", "plain", "--unprotected")
+        self.assertNotIn(eyeo._ACCESS_NOTICE, r.stderr, "... nothing said")
         # the Python running eyeo may ignore warnings or make them errors: the CLI still says it, once, and works
-        for action in ("ignore", "error"):
+        for n, action in enumerate(("ignore", "error")):
             with warnings.catch_warnings():
                 warnings.simplefilter(action, eyeo.AccessNotCheckedWarning)
-                r = self.ok("reveal", "ids", "a", *u)
-            self.assertEqual((r.stdout, r.stderr), (SECRET + "\n", NOTICE_LINE), action)
+                r = self.ok("keygen", f"k{n}", "--unprotected")
+            self.assertEqual(r.stderr, NOTICE_LINE, action)
+
+    def test_windows_key_load_and_unlock_file_read_print_nothing(self):
+        f = self.root / "u.txt"
+        f.write_bytes((UNLOCK + "\n").encode())
+        self.ok("keygen", "ids", "--unlock-file", f"ids={f}")
+        self.ok("keygen", "other", "--unprotected")
+        self.windows()
+        u = ["--unlock-file", f"ids={f}"]
+        self.ok("set", "ids", "q", "plain", "--plain")
+        for args in (("set", "ids", "a", SECRET, *u), ("hide", "ids", "q", *u), ("reveal", "ids", "a", *u),
+                     ("show", "ids", "--values", "reveal", *u), ("get", "ids", "a", "--values", "reveal", *u),
+                     ("import", "ids", "c", "--stdin", *u), ("policy", "ids"), ("doctor", "ids", *u),
+                     ("mask", "ids", "a", *u), ("rekey", "ids", "--from", "ids", "--to", "other", *u),
+                     ("reveal", "ids", "a")):
+            r = self.ok(*args, stdin='{"x": "y"}' if "import" in args else f"x {SECRET} y\n")
+            self.assertEqual(r.stderr, "", args)
+        # doctor is where the state is shown: in its own data, in every format
+        rep = json.loads(self.ok("doctor", "ids").stdout)
+        self.assertEqual(list(rep)[:4], ["store", "file", "mode", "permissions_checked"])
+        self.assertEqual((rep["mode"], rep["permissions_checked"], rep["keys"][0]["mode"]), (None, False, None))
+        self.assertIn("permissions_checked: false", self.ok("--format", "text", "doctor", "ids").stdout)
+        if HAVE_YAML:
+            self.assertIn("permissions_checked: false", self.ok("--format", "yaml", "doctor", "ids").stdout)
 
     def test_windows_reveal_out_says_it_on_stderr_not_in_the_file(self):
         self.windows()
         self.ok("set", "house", "p", "plain value", "--plain")
         out = self.root / "out.txt"
-        r = self.ok("reveal", "house", "p")                         # a plain value: no key, no file, nothing to say
+        r = self.ok("reveal", "house", "p")                         # to stdout: no file written, nothing to say
         self.assertEqual((r.stdout, r.stderr), ("plain value\n", ""))
         r = self.ok("reveal", "house", "p", "--out", str(out))      # the same, written to a file: said, once
         self.assertEqual((r.stdout, r.stderr), ("", NOTICE_LINE))
         self.assertEqual(out.read_bytes(), b"plain value\n", "the notice is not in the file")
-        self.keygen("house")
+        self.ok("keygen", "house", "--unprotected")
         self.ok("set", "house", "pw", SECRET)
-        r = self.ok("reveal", "house", "pw", "--out", str(out))     # key file loaded AND file written: still once
+        r = self.ok("reveal", "house", "pw", "--out", str(out))
         self.assertEqual((r.stdout, r.stderr), ("", NOTICE_LINE))
         self.assertEqual(out.read_bytes(), (SECRET + "\n").encode())
         with self.notices() as seen:                                # the writer itself, without the CLI around it
@@ -3227,7 +3207,7 @@ class TestPlatform(Base):
         self.assertEqual((r.stdout, r.stderr), ("", ""))
         self.assert_mode(out, 0o600)
 
-    def test_windows_exec_says_it_before_the_child_and_leaves_the_child_alone(self):
+    def test_windows_exec_adds_nothing_and_leaves_the_child_alone(self):
         """A real process: the child writes to the real descriptors."""
         self.keygen("house")
         self.ok("set", "house", "pw", SECRET)
@@ -3238,9 +3218,10 @@ class TestPlatform(Base):
             return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
         code = "pw = os.environ['PW']; put('out=' + pw + '\\n'); put('err=' + pw + '\\n', sys.stderr); sys.exit(7)"
         self.assertEqual(run("exec", "house", "--env", "PW=pw", "--", *child(code)),
-                         (7, "out=[hidden:pw]\n", NOTICE_LINE + "err=[hidden:pw]\n"))
+                         (7, "out=[hidden:pw]\n", "err=[hidden:pw]\n"))
         self.assertEqual(run("exec", "house", "--env", "PW=pw", "--no-mask", "--", *child(code)),
-                         (7, f"out={SECRET}\n", NOTICE_LINE + f"err={SECRET}\n"))
+                         (7, f"out={SECRET}\n", f"err={SECRET}\n"))
+        self.assertEqual(run("keygen", "two", "--unprotected")[2], NOTICE_LINE, "the same launcher does say it")
 
     @posix_modes
     def test_posix_has_no_notice(self):
@@ -3254,9 +3235,10 @@ class TestPlatform(Base):
             f.write_text(UNLOCK)
             os.chmod(f, 0o600)
             eyeo.read_unlock_file(f)
+            eyeo._write_private(self.root / "out.txt", b"x")
         self.assertEqual(seen, [])
         self.assertNotIn("permissions_checked", rep)
-        self.assertEqual(self.ok("reveal", "house", "a").stderr, "")
+        self.assertEqual(self.ok("keygen", "two", "--unprotected").stderr, "")
 
     # -- line endings ------------------------------------------------------------------------
     def test_one_line_ending_is_dropped_whichever_kind(self):

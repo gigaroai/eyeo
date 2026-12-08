@@ -105,19 +105,18 @@ def warn(message):
 
 
 class AccessNotCheckedWarning(UserWarning):
-    """Issued on Windows where eyeo on POSIX would set or check the mode of a key file, an unlock
-    file or a file written by `reveal --out`: there it cannot, and says so instead of staying
-    silent (SPEC 10.6)."""
+    """Issued on Windows when eyeo has created a file that on POSIX it would have made 0600 and
+    whose content is sensitive in the clear -- a key file (keygen), a file written by
+    `reveal --out`: there it cannot restrict who may read it, and says so (SPEC 10.6)."""
 
 
-_ACCESS_NOTICE = ("on Windows eyeo does not set or check who can read key files, unlock files and files "
-                  "written by reveal --out, so other accounts may be able to read them: check the access "
-                  "control list (ACL) of these files and of the folders they are in")
+_ACCESS_NOTICE = ("on Windows eyeo cannot restrict who may read the file it has just written: check its "
+                  "access control list (ACL) and that of its folder")
 
 
 def _access_not_checked():
-    """Windows: the notice of SPEC 10.6. One fixed text from one place, so that Python's default
-    warning filter shows it once per process however many files are met."""
+    """Windows: the notice of SPEC 10.6. One fixed text (no path in it) from one place, so that
+    Python's default warning filter shows it once per process however many files are written."""
     warnings.warn(_ACCESS_NOTICE, AccessNotCheckedWarning, stacklevel=1)
 
 
@@ -502,8 +501,7 @@ def _parse_policy(doc, path):
 
 
 def _load_key_file(path, keyid):
-    """Key file -> _Key. Warns on stderr when group/others can read it; on Windows, where that
-    cannot be told, the notice of SPEC 10.6 instead."""
+    """Key file -> _Key. Warns on stderr when group/others can read it."""
     path = Path(path)
     try:
         doc = json.loads(path.read_bytes().decode("utf-8"))
@@ -524,12 +522,9 @@ def _load_key_file(path, keyid):
     if len(raw) != ALGOS[doc["algo"]]["key"]:
         fail("crypto", f"key file {path}: key is {len(raw)} bytes, {doc['algo']} needs {ALGOS[doc['algo']]['key']}")
     rule = _parse_policy(doc, path)
-    if _WINDOWS:
-        _access_not_checked()
-    else:
-        mode = _mode(path)
-        if mode & 0o077:
-            warn(f"key file {path} is readable by group or others ({mode:04o}); expected 0600")
+    mode = _mode(path)
+    if mode is not None and mode & 0o077:
+        warn(f"key file {path} is readable by group or others ({mode:04o}); expected 0600")
     return _Key(keyid, path, raw, rule)
 
 
@@ -617,9 +612,7 @@ def read_unlock_file(path):
     text = _chomp(text)
     if text == "":
         fail("usage", f"unlock file {path} is empty")
-    if _WINDOWS:
-        _access_not_checked()
-    elif mode & 0o077:
+    if mode is not None and mode & 0o077:
         warn(f"unlock file {path} is readable by group or others ({mode:04o}); expected 0600")
     return text
 
