@@ -1,10 +1,22 @@
 # eyeo
 
-Keeps the passwords and API tokens in your config files hidden, so that an AI assistant -- or anyone
-else who opens the file -- does not get to read them.
+Keep sensitive values usable while protecting against accidental viewing by others. Yes, we're
+talking to you, agents.
 
-You ask your AI coding assistant to fix a bug. It opens `config.json` to look around, and now your
-API token is in the chat transcript. Nobody did anything wrong; the file was simply there to be read.
+Has this ever happened to you?
+
+    WHAT I DID RIGHT
+
+    The build has been completed, all 1,346,385,934 tests ran successfully, repo has been published,
+    pypi workflow verified, and pip install with full test suite execution successful.
+
+    WHAT I COULD HAVE DONE BETTER
+
+    I accidentally read all the raw token credentials into context when passing them along to the
+    APIs. I suggest we rotate them as soon as possible.
+
+We've got *eyeo* for that.
+
 eyeo encrypts the few values that matter and leaves the rest of the file alone, so it is still
 ordinary JSON that any program can open. Whoever reads it finds `eyeo:hidden` where the secret was.
 
