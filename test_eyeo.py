@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
 """Tests for eyeo (SPEC.md). Run: python3 test_eyeo.py
 
-The CLI runs as a subprocess with HOME and the working directory pointed at fresh temp
-directories, and with EYEO_PATH / EYEO_KEY_PATH / EYEO_FORMAT set or removed explicitly, so
-nothing here reads or writes a real ~/.config. Library tests run in-process under the same
-isolation (os.environ is patched for the duration of each test).
+Every CLI call gets HOME and the working directory pointed at fresh temp directories, and
+EYEO_PATH / EYEO_KEY_PATH / EYEO_FORMAT set or removed explicitly, so nothing here reads or
+writes a real ~/.config. Library tests run in-process under the same isolation (os.environ is
+patched for the duration of each test).
+
+How a CLI call is made. Starting a process costs far more than the call itself, so most calls
+run eyeo.main(argv) inside this process (Base._call): for the length of the call the environment
+is replaced by the one a child would get, the working directory is changed, and stdin, stdout
+and stderr are in-memory streams; all of it is put back afterwards. A real child process is
+started where the process is what is under test:
+  - classes with PROCESS = True (exit codes and messages end to end, the core promise, the
+    version, the help texts) and tests marked @real_process or @shipped_kdf;
+  - every `exec ... -- COMMAND` call, whose child writes to the real file descriptors;
+  - run_bytes (bytes in, bytes out through real pipes), and the tests that start processes
+    themselves (concurrency, the shell quick start, the lock workers).
+TestHarness runs the same calls both ways and compares exit code, stdout and stderr.
 
 The suite runs on Linux, macOS and Windows. Where a test is about something only POSIX has
 (file modes, ownership, a POSIX shell as the child process) it is skipped on Windows with the
@@ -20,8 +32,11 @@ written at the cheap cost (TestShippedKdf). Tests that are about the shipped num
 @shipped_kdf and run the unmodified eyeo.py.
 """
 import base64
+import contextlib
 import hashlib
+import io
 import json
+import locale
 import os
 import pickle
 import stat
@@ -104,6 +119,19 @@ def shipped_kdf(test):
     return test
 
 
+def real_process(test):
+    """Marks a test whose CLI calls must each be a real child process (module docstring)."""
+    test.real_process = True
+    return test
+
+
+def _memory_stream(data=None, errors="strict"):
+    """What a child process has as stdin / stdout / stderr when they are pipes: a text layer in the
+    locale's encoding (with the platform's newline translation on output) over a byte buffer."""
+    return io.TextIOWrapper(io.BytesIO(data) if data is not None else io.BytesIO(),
+                            encoding=locale.getpreferredencoding(False), errors=errors, write_through=True)
+
+
 def b64u(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -141,14 +169,18 @@ class Base(unittest.TestCase):
             os.environ.pop(v, None)
         self.addCleanup(self._tmp.cleanup)
         # cheap key derivation unless the test is marked @shipped_kdf (module docstring)
-        self.fast_kdf = not getattr(getattr(self, self._testMethodName), "shipped_kdf", False)
+        method = getattr(self, self._testMethodName)
+        self.fast_kdf = not getattr(method, "shipped_kdf", False)
+        self.process = self.PROCESS or not self.fast_kdf or getattr(method, "real_process", False)
         if self.fast_kdf:
             for name, value in _FAST.items():
                 patcher = mock.patch.object(eyeo, name, dict(value) if isinstance(value, dict) else value)
                 patcher.start()
                 self.addCleanup(patcher.stop)
 
-    # -- subprocess helpers -------------------------------------------------------------
+    PROCESS = False     # True: every CLI call of the class is a real child process (module docstring)
+
+    # -- CLI helpers --------------------------------------------------------------------
     def _env(self, env):
         e = {**base_env(self.home), "PYTHONDONTWRITEBYTECODE": "1"}
         for v in ENV_VARS:  # explicit: nothing leaks in from the developer's shell
@@ -164,17 +196,46 @@ class Base(unittest.TestCase):
         """The command line of one eyeo run: eyeo.py itself, or the launcher with the cheap key derivation."""
         return [sys.executable, "-c", _FAST_CLI, *args] if self.fast_kdf else [sys.executable, EYEO, *args]
 
+    def _call(self, args, stdin, env, cwd):
+        """eyeo.main(args) in this process, seen from outside like a child: (exit code, stdout, stderr)
+        as bytes. Environment, working directory and the three streams are the call's own and are put
+        back afterwards; eyeo keeps no state between calls (it reads the environment at each use)."""
+        out, err = _memory_stream(), _memory_stream(errors="backslashreplace")
+        before = os.getcwd()
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(sys, "argv", [EYEO, *args]), \
+                mock.patch.object(sys, "stdin", _memory_stream(stdin or b"")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            os.chdir(cwd)
+            try:
+                code = eyeo.main()      # argv from sys.argv, as in `if __name__ == "__main__": sys.exit(main())`
+            except SystemExit as e:     # argparse leaves this way for --help and --version
+                code = e.code
+            finally:
+                os.chdir(before)
+        if code is not None and not isinstance(code, int):
+            raise AssertionError(f"{args}: eyeo.main() ended with {code!r}; sys.exit() would print that")
+        return subprocess.CompletedProcess([EYEO, *args], code or 0, out.buffer.getvalue(), err.buffer.getvalue())
+
+    def _run(self, args, stdin, env, cwd, process=False):
+        """One CLI call, bytes in and out. A child process if asked for, if the test or its class is
+        marked for it, or if the call is `exec ... -- COMMAND` (the command inherits the real file
+        descriptors, which an in-process call cannot capture)."""
+        if process or self.process or ("exec" in args and "--" in args):
+            return subprocess.run(self._cli(*args), cwd=str(cwd), input=stdin, capture_output=True, env=self._env(env))
+        # a child whose output is a pipe lays out --help for 80 columns; in this process argparse would
+        # ask the terminal the tests were started from
+        return self._call(args, stdin, {"COLUMNS": "80", **self._env(env)}, str(cwd))
+
     def run_eyeo(self, *args, stdin=None, env=None, cwd=None):
         # bytes both ways, UTF-8 by hand: text mode would turn "\n" into "\r\n" on Windows, and decode by locale
-        r = subprocess.run(self._cli(*args), cwd=str(cwd or self.work),
-                           input=None if stdin is None else stdin.encode("utf-8"),
-                           capture_output=True, env=self._env(env))
+        r = self._run(args, None if stdin is None else stdin.encode("utf-8"), env, cwd or self.work)
         r.stdout, r.stderr = r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
         return r
 
     def run_bytes(self, *args, stdin=b"", env=None):
-        return subprocess.run(self._cli(*args), cwd=str(self.work), input=stdin,
-                              capture_output=True, env=self._env(env))
+        """Always a real child process: what goes through real pipes, byte for byte."""
+        return self._run(args, stdin, env, self.work, process=True)
 
     def ok(self, *args, **kw):
         r = self.run_eyeo(*args, **kw)
@@ -513,6 +574,8 @@ class TestVerbs(Base):
 
 # ---------------------------------------------------------------------------------------
 class TestErrors(Base):
+    PROCESS = True
+
     def test_exit_2_usage(self):
         self.fresh()
         self.fails(2, "usage", "bogus-verb")
@@ -589,6 +652,8 @@ class TestErrors(Base):
 
 # ---------------------------------------------------------------------------------------
 class TestCorePromise(Base):
+    PROCESS = True
+
     def test_no_command_prints_the_secret_except_reveal(self):
         self.fresh()
         self.ok("set", "house", "ha.password", SECRET)
@@ -1228,6 +1293,7 @@ class TestFormats(Base):
         self.assertEqual(yaml.safe_load(self.ok("show", "house", "--format", "yaml").stdout), yaml.safe_load(out))
         self.assertEqual(self.ok("reveal", "house", "a.s", "--format", "yaml").stdout.strip(), SECRET)
 
+    @real_process       # the child gets its own module search path
     def test_yaml_without_pyyaml_fails_loudly(self):
         fake = self.root / "fake"
         fake.mkdir()
@@ -1548,6 +1614,62 @@ class PolicyBase(Base):
         return self.store_file(name).read_bytes()
 
 
+class TestHarness(PolicyBase):
+    """The in-process call (Base._call) and a real child process give the same answer."""
+
+    def both(self, *args, **kw):
+        self.process = False
+        inside = self.run_eyeo(*args, **kw)
+        self.process = True
+        child = self.run_eyeo(*args, **kw)
+        self.process = False
+        self.assertEqual((inside.returncode, inside.stdout, inside.stderr),
+                         (child.returncode, child.stdout, child.stderr), args)
+        return child
+
+    def test_in_process_and_child_process_agree(self):
+        self.keygen()
+        self.secret_key()
+        self.ok("set", "house", "ha.password", "-", stdin=SECRET + "\n")
+        self.ok("set", "house", "ha.username", "bob", "--plain")
+        self.ok("set", "ids", "a", SECRET, env=self.U)
+        self.write_store(self.work / "local.json", {"n": 1, "s": "plain", "bad": BAD}, mode=0o600)
+        calls = [
+            ((), {}), (("--help",), {}), (("--version",), {}), (("set", "--help"), {}), (("hint",), {}),
+            (("ls",), {}), (("ls", "house"), {}), (("ls", "house", "ha", "--format", "text"), {}),
+            (("show", "house"), {}), (("show", "house", "--values", "raw"), {}),
+            (("show", "house", "--values", "reveal"), {}), (("get", "house", "ha.username"), {}),
+            (("reveal", "house", "ha.password"), {}), (("doctor", "house"), {}), (("policy", "ids"), {}),
+            (("show", "./local.json"), {}), (("reveal", "./local.json", "bad"), {}), (("doctor", "./local.json"), {}),
+            (("show", "./work/local.json"), {"cwd": self.root}),
+            (("reveal", "ids", "a"), {}), (("reveal", "ids", "a"), {"env": self.U}),
+            (("reveal", "ids", "a"), {"env": {"EYEO_UNLOCK": "ids=not the string"}}),
+            (("mask", "house"), {"stdin": f"x {SECRET} y\nsecond line"}),
+            (("show", "house"), {"env": {"EYEO_FORMAT": "text"}}), (("show", "ghost"), {"env": {"EYEO_FORMAT": "text"}}),
+            (("ls",), {"env": {"EYEO_FORMAT": "xml"}}), (("bogus-verb",), {}), (("show",), {}),
+            (("set", "house", "ha.password", "x"), {}), (("show", "house", "--no-such-option", "x"), {}),
+            (("import", "house", "cfg", "--stdin"), {"stdin": "not json"}),
+        ]
+        codes = set()
+        for args, kw in calls:
+            codes.add(self.both(*args, **kw).returncode)
+        self.assertEqual(codes, {0, 2, 3, 4, 5})
+        # a call that changes the store: the same result object both times
+        self.both("set", "house", "n", "1", "--json", "--plain", "--force")
+        self.assertEqual(self.read_store()["n"], 1)
+
+    def test_a_call_leaves_nothing_behind(self):
+        """Environment, working directory, argv and the three streams are the test's own again after a call."""
+        before = (dict(os.environ), os.getcwd(), list(sys.argv), sys.stdin, sys.stdout, sys.stderr)
+        self.keygen()
+        self.ok("set", "house", "a", "-", stdin=SECRET, env={"EYEO_FORMAT": "text", "MARKER_EXAMPLE": "1"}, cwd=self.root)
+        self.fails(2, "usage", "bogus-verb")
+        self.ok("--help")
+        self.assertEqual((dict(os.environ), os.getcwd(), list(sys.argv), sys.stdin, sys.stdout, sys.stderr), before)
+        self.assertNotIn("MARKER_EXAMPLE", os.environ)
+        self.assertFalse(self.process)
+
+
 class TestShippedKdf(PolicyBase):
     """The cheap key derivation of this file stays in this file (module docstring)."""
 
@@ -1572,7 +1694,7 @@ class TestShippedKdf(PolicyBase):
         self.assertEqual(self.key_doc("ids")["policy"]["reveal"]["n"], FAST_KDF["n"])
         self.assertEqual(self.ok("reveal", "ids", "a", env=self.U).stdout, SECRET + "\n")
         before = self.snapshot("ids")
-        self.fast_kdf = False       # from here on: eyeo.py itself
+        self.fast_kdf, self.process = False, True       # from here on: eyeo.py itself, as a child process
         for args in (("reveal", "ids", "a"), ("set", "ids", "b", "x"), ("policy", "ids")):
             err = self.fails(4, "crypto", *args, env=self.U)
             self.assertIn("scrypt parameter n", err["message"])
@@ -2463,6 +2585,8 @@ class TestPolicyDocs(PolicyBase):
 
 
 class TestHelpTexts(Base):
+    PROCESS = True
+
     def test_reveal_help_says_where_the_output_goes_and_what_to_use_instead(self):
         r = self.run_eyeo("reveal", "--help")
         self.assertEqual(r.returncode, 0)
@@ -2976,6 +3100,8 @@ class TestPlatform(Base):
 
 
 class TestVersion(Base):
+    PROCESS = True
+
     def test_one_version_everywhere(self):
         self.assertRegex(eyeo.__version__, r"^\d+\.\d+\.\d+$")
         r = self.ok("--version")
