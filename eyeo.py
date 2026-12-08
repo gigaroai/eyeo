@@ -52,7 +52,7 @@ try:
 except ImportError:
     AESGCM = Scrypt = None  # reported lazily by _require_crypto(): shape verbs work without it
 
-__version__ = "0.1.0"   # the one place the version is written; pyproject.toml reads it from here
+__version__ = "0.1.1"   # the one place the version is written; pyproject.toml reads it from here
 
 PROG = "eyeo"
 ALGOS = {"aes256gcm": {"key": 32, "nonce": 12, "tag": 16}}
