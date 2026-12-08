@@ -95,6 +95,9 @@ eyeo will not make that choice for you.
   That includes every program running as you.
 - **Not a scrubber for free text.** `mask` removes the exact values it has been told about. It
   does not go looking for secrets it has never seen.
+- **Not a way around an administrator's rules.** Where a policy stops an AI tool from reading
+  certain directories or file types whatever they contain, a file is just as blocked with eyeo
+  values in it as without. eyeo does not get around that, and is not meant to.
 
 ## If you lose the unlock string
 
