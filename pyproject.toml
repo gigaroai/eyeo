@@ -30,6 +30,12 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
+[project.urls]
+Homepage = "https://github.com/gigaroai/eyeo"
+Source = "https://github.com/gigaroai/eyeo"
+Changelog = "https://github.com/gigaroai/eyeo/blob/main/CHANGELOG.md"
+Issues = "https://github.com/gigaroai/eyeo/issues"
+
 [project.optional-dependencies]
 yaml = ["PyYAML"]
 

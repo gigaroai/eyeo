@@ -9,7 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - One name for one thing: the README and the built-in guide now say "unlock string" everywhere;
   some places used another word for it. No command, option, environment variable or file field
   was renamed, and stores and key files from 0.1.0 work unchanged.
-- README: a link to the package on PyPI.
+- README: a link to the package on PyPI; the links to the other documents are full URLs, so they
+  also work on the PyPI page. The package metadata carries the project links.
 - README, "What it is not": eyeo does not get around an administrator's policy that stops an AI
   tool from reading certain directories or file types.
 - The test suite derives keys at a low cost that exists only inside the tests, so it runs faster.

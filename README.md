@@ -109,10 +109,10 @@ eyeo is Chris, Nico, Iris and Luna, of the gigaro.ai crew.
 
 ## More
 
-- [REFERENCE.md](REFERENCE.md) -- every command and option, keys and their policies, the Python
+- [REFERENCE.md](https://github.com/gigaroai/eyeo/blob/main/REFERENCE.md) -- every command and option, keys and their policies, the Python
   library, platform notes (including what is different on Windows), running the tests
-- [SPEC.md](SPEC.md) -- the exact contract: file format, encryption, behaviour
-- [SECURITY.md](SECURITY.md) -- what eyeo protects against, what it does not, how to report a problem
-- [ROADMAP.md](ROADMAP.md) -- what may come next
-- [CHANGELOG.md](CHANGELOG.md) -- what changed
-- [LICENSE](LICENSE) -- Apache-2.0
+- [SPEC.md](https://github.com/gigaroai/eyeo/blob/main/SPEC.md) -- the exact contract: file format, encryption, behaviour
+- [SECURITY.md](https://github.com/gigaroai/eyeo/blob/main/SECURITY.md) -- what eyeo protects against, what it does not, how to report a problem
+- [ROADMAP.md](https://github.com/gigaroai/eyeo/blob/main/ROADMAP.md) -- what may come next
+- [CHANGELOG.md](https://github.com/gigaroai/eyeo/blob/main/CHANGELOG.md) -- what changed
+- [LICENSE](https://github.com/gigaroai/eyeo/blob/main/LICENSE) -- Apache-2.0
