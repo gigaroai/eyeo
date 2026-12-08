@@ -1,0 +1,203 @@
+{
+  "note": "eyeo value format test vectors (SPEC section 8); regenerate with tools/make_vectors.py. Keys are public test keys. An 'invalid' entry must be rejected by parsing unless it has \"needs_key\": true: those parse fine and must fail to decrypt with the given key. 'derived' holds two-part keys (SPEC 9.3): 'key' is the key-file key, 'cipher_key' and 'check' are what scrypt gives for it and 'unlock'; 'stored' is sealed under 'cipher_key'.",
+  "valid": [
+    {
+      "name": "ascii string",
+      "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+      "keyid": "house",
+      "nonce": "BwgJCgsMDQ4PEBES",
+      "value": "s3cr3t-EXAMPLE",
+      "stored": "eyeo:AQVob3VzZQcICQoLDA0ODxAREnFEDtz2asM34vEnIphPB7gefkmCowcEizRTefQejkrU"
+    },
+    {
+      "name": "non-ascii string",
+      "key": "AgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICE=",
+      "keyid": "house",
+      "nonce": "Dg8QERITFBUWFxgZ",
+      "value": "pässwörd-日本語-🔑",
+      "stored": "eyeo:AQVob3VzZQ4PEBESExQVFhcYGbo5czLZ0KjSyqGFhkWugmbW31QFKA7BRfZI455RAe2qU_XUDV70nLe097k"
+    },
+    {
+      "name": "empty string",
+      "key": "AwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISI=",
+      "keyid": "empty",
+      "nonce": "FRYXGBkaGxwdHh8g",
+      "value": "",
+      "stored": "eyeo:AQVlbXB0eRUWFxgZGhscHR4fIBNrNbdU99xQpUJSYyghmBGznA"
+    },
+    {
+      "name": "number",
+      "key": "BAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiM=",
+      "keyid": "nums",
+      "nonce": "HB0eHyAhIiMkJSYn",
+      "value": 42.5,
+      "stored": "eyeo:AQRudW1zHB0eHyAhIiMkJSYnY-XFhLooG8kaIZcT7raX1cGmspQ"
+    },
+    {
+      "name": "object",
+      "key": "BQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQ=",
+      "keyid": "obj",
+      "nonce": "IyQlJicoKSorLC0u",
+      "value": {
+        "user": "bob",
+        "n": [
+          1,
+          2,
+          {
+            "deep": null
+          }
+        ],
+        "ok": true
+      },
+      "stored": "eyeo:AQNvYmojJCUmJygpKissLS6-xrxKQsh4na0tXVwEMMkPa1VvB5nI29VHSIQvaw69Ogqmsz5fdQpQGajkXtjJU-JNUQ17MYIDUbC29tU_aB4S"
+    },
+    {
+      "name": "string that starts with eyeo:",
+      "key": "BgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCU=",
+      "keyid": "house",
+      "nonce": "KissLS4vMDEyMzQ1",
+      "value": "eyeo:is a tool",
+      "stored": "eyeo:AQVob3VzZSorLC0uLzAxMjM0NfSmsn2F2_9Cvb0iMsJAXF6swLhlAoc0bv7dwoTvIpPh"
+    },
+    {
+      "name": "boolean",
+      "key": "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY=",
+      "keyid": "flags",
+      "nonce": "MTIzNDU2Nzg5Ojs8",
+      "value": false,
+      "stored": "eyeo:AQVmbGFnczEyMzQ1Njc4OTo7PInax2zP8V8qb37hYIc13tQfHbeQIQ"
+    },
+    {
+      "name": "null",
+      "key": "CAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJic=",
+      "keyid": "flags",
+      "nonce": "ODk6Ozw9Pj9AQUJD",
+      "value": null,
+      "stored": "eyeo:AQVmbGFnczg5Ojs8PT4_QEFCQ7eE1fiFtXT38cP8IY92MdWZjQAz"
+    }
+  ],
+  "invalid": [
+    {
+      "stored": "eyeo:hidden",
+      "reason": "the literal masked token: recognised before any decoding"
+    },
+    {
+      "stored": "eyeo:",
+      "reason": "empty payload: too short for header, nonce and tag"
+    },
+    {
+      "stored": "eyeo:ab*d",
+      "reason": "payload is not base64url (character outside A-Za-z0-9-_)"
+    },
+    {
+      "stored": "eyeo:AQVob3VzZQcICQoLDA0ODxAREnFEDtz2asM34vEnIphPB7gefkmCowcEizRTefQejkrU=",
+      "reason": "base64 padding present; the payload is unpadded"
+    },
+    {
+      "stored": "eyeo:AQVob3VzZQcICQoLDA0ODxAREnFEDtz2asM34vEnIphPB7gefkmCowcEizRTefQejkrUA",
+      "reason": "payload length is 1 mod 4: not decodable as base64url"
+    },
+    {
+      "stored": "eyeo:AgVob3VzZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "unknown version byte (0x02)"
+    },
+    {
+      "stored": "eyeo:AAVob3VzZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "unknown version byte (0x00)"
+    },
+    {
+      "stored": "eyeo:AQBob3VzZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "keyid_length is zero"
+    },
+    {
+      "stored": "eyeo:ASFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "keyid_length 33 is longer than 32"
+    },
+    {
+      "stored": "eyeo:ATxob3VzZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "keyid_length is longer than the remaining bytes"
+    },
+    {
+      "stored": "eyeo:AQVIb3VzZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "bad keyid character: upper case"
+    },
+    {
+      "stored": "eyeo:AQYtaG91c2UAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "bad keyid character: must not start with '-'"
+    },
+    {
+      "stored": "eyeo:AQVob3VzZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "reason": "too short for header + nonce(12) + tag(16)"
+    },
+    {
+      "stored": "eyeo:AQVob3JzZQcICQoLDA0ODxAREnFEDtz2asM34vEnIphPB7gefkmCowcEizRTefQejkrU",
+      "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+      "needs_key": true,
+      "reason": "tampered header: keyid bytes changed (same length), parses but the AAD no longer matches"
+    },
+    {
+      "stored": "eyeo:AQRob3VzBwgJCgsMDQ4PEBEScUQO3PZqwzfi8ScimE8HuB5-SYKjBwSLNFN59B6OStQ",
+      "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+      "needs_key": true,
+      "reason": "tampered header: keyid and keyid_length changed, parses but the AAD no longer matches"
+    },
+    {
+      "stored": "eyeo:AQVob3VzZQcICQoLDA0ODxAREnFEDtz2asM34vEnIphPB7gefkmCowcEizRTefQejkrV",
+      "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+      "needs_key": true,
+      "reason": "tampered tag: last byte flipped, authentication fails"
+    }
+  ],
+  "derived": [
+    {
+      "name": "ascii unlock string, default parameters",
+      "key": "FBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM=",
+      "keyid": "ids",
+      "unlock": "correct horse EXAMPLE",
+      "kdf": "scrypt",
+      "n": 32768,
+      "r": 8,
+      "p": 1,
+      "salt": "3N3e3+Dh4uPk5ebn6Onq6w==",
+      "cipher_key": "Jdf/7N0u+Ew4Jni/y5TqntXKip3hdknQavk21XrSN8A=",
+      "check": "Bpm6OE3O3tdB6T6nzXCQleUEzybOeaX8iUoo4tRiei4=",
+      "nonce": "jI2Oj5CRkpOUlZaX",
+      "value": "s3cr3t-EXAMPLE",
+      "stored": "eyeo:AQNpZHOMjY6PkJGSk5SVlpdEYwIV-XFqMa4l6b4SddNmepM_1NvQggSU1h7I0FzVBw"
+    },
+    {
+      "name": "non-ascii unlock string, smallest n",
+      "key": "FRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ=",
+      "keyid": "house",
+      "unlock": "paßwort-日本語",
+      "kdf": "scrypt",
+      "n": 16384,
+      "r": 8,
+      "p": 1,
+      "salt": "5+jp6uvs7e7v8PHy8/T19g==",
+      "cipher_key": "h3qCn92FJ9VkEq+7BIpZyTXNZTnLS4vAJjI5UxpM0dc=",
+      "check": "T77VVr06bQdTO2i2wPN0dR1pBdhh/evEoZcSIyI4NB0=",
+      "nonce": "k5SVlpeYmZqbnJ2e",
+      "value": {
+        "n": 1
+      },
+      "stored": "eyeo:AQVob3VzZZOUlZaXmJmam5ydnqWMRJnan3Pgi1bKM5V-T7v8ztRjQFFS"
+    },
+    {
+      "name": "one-character unlock string, key id with . _ -, p = 2",
+      "key": "FhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU=",
+      "keyid": "a.b_c-d",
+      "unlock": "x",
+      "kdf": "scrypt",
+      "n": 16384,
+      "r": 8,
+      "p": 2,
+      "salt": "8vP09fb3+Pn6+/z9/v8AAQ==",
+      "cipher_key": "73MfqSorG+u+ltv4tWk0jWHPmqTvWITnw5bs6ZmAo7Q=",
+      "check": "IHEBil5O4hWOQtjfkH+4EVywuzKhvUnAxsKphnXwbgk=",
+      "nonce": "mpucnZ6foKGio6Sl",
+      "value": "",
+      "stored": "eyeo:AQdhLmJfYy1kmpucnZ6foKGio6SlGEgzv7mZ6eSwDRfOOZRvRBeX"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+include SPEC.md
+include REFERENCE.md
+include ROADMAP.md
+include CHANGELOG.md
+include SECURITY.md
+include test_eyeo.py
+include vectors.json
+include tools/make_vectors.py

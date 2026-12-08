@@ -1,0 +1,22 @@
+# never commit a key or an unlock string
+*.key
+*.unlock
+
+# eyeo's own temporary and lock files
+*.tmp
+.*.lock
+
+# Python
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+deprecated/
