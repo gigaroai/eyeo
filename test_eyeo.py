@@ -63,6 +63,21 @@ MODE_0600 = None if WINDOWS else "0600"     # what `doctor` reports as the mode 
 # the platform's way: warnings go through Python's text layer (SPEC 10.2).
 NOTICE_LINE = f"eyeo: warning: {eyeo._ACCESS_NOTICE}{os.linesep}"
 
+@contextlib.contextmanager
+def creates_a_private_file(test):
+    """Around a library call that creates a key file (eyeo.keygen): on Windows it issues the notice of
+    SPEC 10.6, which is expected and caught here, so that it does not land in the test run's own
+    output; on POSIX it issues none. Any other warning is passed on as it came."""
+    with warnings.catch_warnings(record=True) as got:
+        warnings.simplefilter("always")
+        yield
+    notices = [w for w in got if issubclass(w.category, eyeo.AccessNotCheckedWarning)]
+    test.assertEqual(len(notices), 1 if WINDOWS else 0, "the Windows notice, once, on Windows only")
+    for w in got:
+        if not issubclass(w.category, eyeo.AccessNotCheckedWarning):
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+
+
 posix_modes = unittest.skipIf(WINDOWS, "file modes and ownership are POSIX; on Windows the directory's ACL decides")
 needs_sh = unittest.skipIf(WINDOWS, "the child process here is a POSIX shell; TestExecPortable covers exec everywhere")
 
@@ -2321,7 +2336,8 @@ class TestSecret(PolicyBase):
         os.chmod(f, 0o600)
         self.assertEqual(eyeo.read_unlock_file(f), UNLOCK)
         self.assertEqual(eyeo.key_policy("ids")["require"], "secret")
-        path = eyeo.keygen("lib", unlock={"lib": UNLOCK}, kdf={"n": 1 << 14})
+        with creates_a_private_file(self):
+            path = eyeo.keygen("lib", unlock={"lib": UNLOCK}, kdf={"n": 1 << 14})
         self.assertEqual(json.loads(path.read_text())["policy"]["reveal"]["n"], 16384)
         for bad in ({"n": 1000}, {"r": 4}, {"x": 1}, {"p": 99}):
             with self.assertRaises(eyeo.EyeoError):
@@ -2647,7 +2663,8 @@ class TestJsonBoundary(unittest.TestCase):
         import importlib
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         self.eyeo = importlib.import_module("eyeo")
-        self.eyeo.keygen("jb", dir=self._tmp.name, require=None)
+        with creates_a_private_file(self):
+            self.eyeo.keygen("jb", dir=self._tmp.name, require=None)
         self.store = self.eyeo.open("jb")
         self.store.set("keep", "plain", hidden=False)
         self.file = Path(self._tmp.name) / "jb.json"
@@ -3063,7 +3080,8 @@ class TestPlatform(Base):
 
     # -- modes -------------------------------------------------------------------------------
     def test_windows_has_no_modes_to_check_keep_or_report(self):
-        eyeo.keygen("house", require=None)
+        with creates_a_private_file(self):
+            eyeo.keygen("house", require=None)
         store = eyeo.open("house")
         store.set("a", SECRET)
         os.chmod(self.keys / "house.key", 0o644)
