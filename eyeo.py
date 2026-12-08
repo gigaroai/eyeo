@@ -105,13 +105,14 @@ def warn(message):
 
 
 class AccessNotCheckedWarning(UserWarning):
-    """Issued on Windows where eyeo on POSIX would set or check a key file's or an unlock file's
-    mode: there it cannot, and says so instead of staying silent (SPEC 10.6)."""
+    """Issued on Windows where eyeo on POSIX would set or check the mode of a key file, an unlock
+    file or a file written by `reveal --out`: there it cannot, and says so instead of staying
+    silent (SPEC 10.6)."""
 
 
-_ACCESS_NOTICE = ("on Windows eyeo does not set or check who can read key files and unlock files, so other "
-                  "accounts may be able to read them. Check the access control list (ACL) of these files and "
-                  "of the folders they are in")
+_ACCESS_NOTICE = ("on Windows eyeo does not set or check who can read key files, unlock files and files "
+                  "written by reveal --out, so other accounts may be able to read them: check the access "
+                  "control list (ACL) of these files and of the folders they are in")
 
 
 def _access_not_checked():
@@ -1217,7 +1218,8 @@ def _write_store(real, doc):
 
 
 def _write_private(path, data):
-    """Atomic 0600 write of bytes (used by reveal --out)."""
+    """Atomic 0600 write of bytes (used by reveal --out). 0600 is a POSIX mode: on Windows the
+    folder's ACL decides, and the notice of SPEC 10.6 says so."""
     path = Path(path)
     tmp = None
     try:
@@ -1234,6 +1236,8 @@ def _write_private(path, data):
         if tmp is not None:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
+    if _WINDOWS:    # the plaintext file is not 0600 there (SPEC 10.6)
+        _access_not_checked()
 
 
 def stores():

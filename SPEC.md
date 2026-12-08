@@ -655,23 +655,26 @@ none and keeps none -- and says so (below):
 - `doctor` reports `"mode": null` and `"permissions_checked": false` (section 6). There is no
   warning about a particular key file or unlock file that others can read, because eyeo cannot
   tell.
-- The notice. Where eyeo on POSIX makes a key file 0600 or checks the mode of a key file or an
-  unlock file -- when `keygen` has created a key file, each time a key file is loaded, each time
-  an unlock file is read -- on Windows it issues this notice instead:
+- The notice. Where eyeo on POSIX makes a key file or a `reveal --out` file 0600, or checks the
+  mode of a key file or an unlock file -- when `keygen` has created a key file, each time a key
+  file is loaded, each time an unlock file is read, when `reveal --out` has written its file --
+  on Windows it issues this notice instead:
 
-      on Windows eyeo does not set or check who can read key files and unlock files, so other
-      accounts may be able to read them. Check the access control list (ACL) of these files and
-      of the folders they are in
+      on Windows eyeo does not set or check who can read key files, unlock files and files
+      written by reveal --out, so other accounts may be able to read them: check the access
+      control list (ACL) of these files and of the folders they are in
 
   (one line). The library issues it with `warnings.warn`, category `eyeo.AccessNotCheckedWarning`
   (a subclass of `UserWarning`), from one place in `eyeo.py` with one fixed text, so Python's
   default warning filter shows it once per process; the caller's warning filters apply to it as
   to any warning. The CLI prints it on stderr as `eyeo: warning: <text>`, at most once per run,
-  whatever warning filters the Python running it has. It never goes to stdout or into a report,
-  receipt or other output data, and it changes no exit code. `exec` prints it, when it does,
-  before the child starts; the child's stdout, stderr and exit code are untouched. Commands that
-  load no key file and read no unlock file (for example `ls`, masked or raw `show` / `get`,
-  `del`, `link`) do not print it. Nothing of this happens on POSIX.
+  whatever warning filters the Python running it has. It never goes to stdout, into a report,
+  receipt or other output data, or into the file `reveal --out` writes, and it changes no exit
+  code. `exec` prints it, when it does, before the child starts; the child's stdout, stderr and
+  exit code are untouched. Commands that load no key file, read no unlock file and write no
+  `reveal --out` file (for example `ls`, masked or raw `show` / `get`, `del`, `link`) do not
+  print it. Writing a store file draws no notice: its hidden values are encrypted, and who can
+  read it is decided as described above. Nothing of this happens on POSIX.
 - (eyeo asks for 0700 when it creates a directory, as on POSIX. Recent Python versions on Windows
   turn exactly that request into an ACL for the current user only; older ones ignore it. Do not
   rely on it.)

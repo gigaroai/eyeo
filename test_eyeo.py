@@ -3103,7 +3103,8 @@ class TestPlatform(Base):
         text = eyeo._ACCESS_NOTICE
         self.assertTrue(text.isascii())
         self.assertNotIn("\n", text)
-        for needed in ("Windows", "key files", "unlock files", "other accounts", "access control list (ACL)"):
+        for needed in ("Windows", "key files", "unlock files", "reveal --out", "other accounts",
+                       "access control list (ACL)"):
             self.assertIn(needed, text)
         self.assertTrue(issubclass(eyeo.AccessNotCheckedWarning, UserWarning))
 
@@ -3195,6 +3196,36 @@ class TestPlatform(Base):
                 warnings.simplefilter(action, eyeo.AccessNotCheckedWarning)
                 r = self.ok("reveal", "ids", "a", *u)
             self.assertEqual((r.stdout, r.stderr), (SECRET + "\n", NOTICE_LINE), action)
+
+    def test_windows_reveal_out_says_it_on_stderr_not_in_the_file(self):
+        self.windows()
+        self.ok("set", "house", "p", "plain value", "--plain")
+        out = self.root / "out.txt"
+        r = self.ok("reveal", "house", "p")                         # a plain value: no key, no file, nothing to say
+        self.assertEqual((r.stdout, r.stderr), ("plain value\n", ""))
+        r = self.ok("reveal", "house", "p", "--out", str(out))      # the same, written to a file: said, once
+        self.assertEqual((r.stdout, r.stderr), ("", NOTICE_LINE))
+        self.assertEqual(out.read_bytes(), b"plain value\n", "the notice is not in the file")
+        self.keygen("house")
+        self.ok("set", "house", "pw", SECRET)
+        r = self.ok("reveal", "house", "pw", "--out", str(out))     # key file loaded AND file written: still once
+        self.assertEqual((r.stdout, r.stderr), ("", NOTICE_LINE))
+        self.assertEqual(out.read_bytes(), (SECRET + "\n").encode())
+        with self.notices() as seen:                                # the writer itself, without the CLI around it
+            eyeo._write_private(out, b"x")
+        self.assertEqual(len(seen), 1)
+        self.fails(3, "not_found", "reveal", "house", "nope", "--out", str(out))   # nothing written ...
+        r = self.run_eyeo("reveal", "house", "nope", "--out", str(out))
+        self.assertNotIn(eyeo._ACCESS_NOTICE, r.stderr, "... nothing said")
+        self.assertEqual(out.read_bytes(), b"x")
+
+    @posix_modes
+    def test_posix_reveal_out_says_nothing(self):
+        self.ok("set", "house", "p", "plain value", "--plain")
+        out = self.root / "out.txt"
+        r = self.ok("reveal", "house", "p", "--out", str(out))
+        self.assertEqual((r.stdout, r.stderr), ("", ""))
+        self.assert_mode(out, 0o600)
 
     def test_windows_exec_says_it_before_the_child_and_leaves_the_child_alone(self):
         """A real process: the child writes to the real descriptors."""
