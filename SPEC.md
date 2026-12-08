@@ -93,7 +93,8 @@ Key file: JSON object, mode 0600 (modes are POSIX; for Windows see section 10):
 - Lookup for keyid K, first hit wins: each directory in `$EYEO_KEY_PATH` (a list separated by `:`,
   on Windows by `;`) if that variable is set (and then ONLY those); otherwise `~/.config/eyeo/keys/`,
   then the directory of the store file (real path).
-- A key file readable by group or others draws a warning on stderr on every use (POSIX only).
+- A key file readable by group or others draws a warning on stderr on every use (POSIX only; on
+  Windows a notice that this is not checked, section 10.6).
 - `keygen ID` writes `~/.config/eyeo/keys/ID.key` (or `--dir DIR`). The complete file is written
   under a temporary name and then given its name in one step that cannot replace an existing
   file: it never overwrites (exit 5 if the name exists). Section 10 says which step on which
@@ -204,7 +205,8 @@ counts only:
      "hidden": {"total": 3, "verified": 3, "failed": 0, "unreadable": 0, "no_key": 0}, "plain_strings": 5}
 
 `mode` is the file's permission bits as four octal digits; on Windows, which has none, it is
-`null` (section 10).
+`null`, and the report there also carries `"permissions_checked": false`, right after `mode`: eyeo
+did not check who can read the store or its key files (section 10.6). On POSIX the field is absent.
 
 `no_key` counts values whose key file is missing or unusable (they are not in `failed`). Exit 3
 if `no_key` > 0, otherwise exit 4 if `failed` or `unreadable` > 0 (report still printed on
@@ -348,6 +350,7 @@ on `cryptography`. `eyeo.__version__` is the version string.
     eyeo.key_policy(keyid, dir=None)        # {"keyid", "file", "require", and for secret: "kdf", "n", "r", "p"}
     eyeo.set_policy(keyid, require, dir=None, ack=None)   # "ack" or None only; True if the file changed
     eyeo.read_unlock_file(path)             # the file rule of section 9.5, for callers that pass unlock=
+    eyeo.AccessNotCheckedWarning            # the warning category of the Windows notice (section 10.6)
 
 - `Secret` holds the stored string and decrypts on `reveal()`. It defines `__str__`, `__repr__`
   and `__format__` to return `<eyeo hidden>`; it is not JSON-serialisable, not picklable
@@ -559,7 +562,7 @@ variable NAME; they are named in the VALUE. One export therefore cannot open eve
   when a `secret` key is used; its content is never echoed.
 - A file: UTF-8; ONE trailing line ending (`\n` or `\r\n`) is dropped; must then be non-empty.
   Read only when its key is used. Readable by group or others: a warning on stderr, as for a key
-  file (POSIX only).
+  file (POSIX only; on Windows a notice that this is not checked, section 10.6).
 - Exactly one source may name a given key. Two (say `EYEO_UNLOCK` and `--unlock-file`) is exit
   2; there is no precedence to remember. None is exit 3.
 - No prompt, ever: agents have no terminal. Refusal with a message instead.
@@ -641,7 +644,7 @@ the system's default), an existing file keeps its mode and owner when it is rewr
 or unlock file that group or others can read draws a warning (sections 3, 4 and 9.5).
 
 Windows has no modes, and eyeo does not pretend otherwise. There it sets no permissions, checks
-none, warns about none and keeps none:
+none and keeps none -- and says so (below):
 
 - Who can read a store or a key file is decided by the access control list (ACL) the file inherits
   from its directory. The default place, `%USERPROFILE%\.config\eyeo`, is inside the user's
@@ -649,8 +652,26 @@ none, warns about none and keeps none:
   verify this. `icacls` shows it.
 - A rewritten file is a new file: it inherits from the directory again. Permissions that were set
   by hand on the old file itself are not carried over; set them on the directory.
-- `doctor` reports `"mode": null`. There is no warning about a key file or unlock file others
-  can read, because eyeo cannot tell.
+- `doctor` reports `"mode": null` and `"permissions_checked": false` (section 6). There is no
+  warning about a particular key file or unlock file that others can read, because eyeo cannot
+  tell.
+- The notice. Where eyeo on POSIX makes a key file 0600 or checks the mode of a key file or an
+  unlock file -- when `keygen` has created a key file, each time a key file is loaded, each time
+  an unlock file is read -- on Windows it issues this notice instead:
+
+      on Windows eyeo does not set or check who can read key files and unlock files, so other
+      accounts may be able to read them. Check the access control list (ACL) of these files and
+      of the folders they are in
+
+  (one line). The library issues it with `warnings.warn`, category `eyeo.AccessNotCheckedWarning`
+  (a subclass of `UserWarning`), from one place in `eyeo.py` with one fixed text, so Python's
+  default warning filter shows it once per process; the caller's warning filters apply to it as
+  to any warning. The CLI prints it on stderr as `eyeo: warning: <text>`, at most once per run,
+  whatever warning filters the Python running it has. It never goes to stdout or into a report,
+  receipt or other output data, and it changes no exit code. `exec` prints it, when it does,
+  before the child starts; the child's stdout, stderr and exit code are untouched. Commands that
+  load no key file and read no unlock file (for example `ls`, masked or raw `show` / `get`,
+  `del`, `link`) do not print it. Nothing of this happens on POSIX.
 - (eyeo asks for 0700 when it creates a directory, as on POSIX. Recent Python versions on Windows
   turn exactly that request into an ACL for the current user only; older ones ignore it. Do not
   rely on it.)
