@@ -611,7 +611,7 @@ class TestErrors(Base):
         self.write_store(self.store_file(), {"a": BAD, "b": "plain"})
         self.fails(4, "crypto", "show", "house", "--values", "reveal")
         self.fails(4, "crypto", "reveal", "house", "a")
-        self.fails(4, "crypto", "exec", "house", "--env", "A=a", "--", "true")
+        self.fails(4, "crypto", "exec", "house", "--env", "A=a", "--", *child("pass"))
         # wrong key
         self.ok("set", "house", "ok", SECRET, "--plain")
         self.write_store(self.store_file(), {"a": eyeo.seal(bytes(32), "house", "x")})
@@ -2190,7 +2190,7 @@ class TestSecret(PolicyBase):
 
     def test_the_string_is_the_explicit_act_no_acknowledgement_on_top(self):
         for args in (("reveal", "ids", "a"), ("show", "ids", "--values", "reveal"),
-                     ("exec", "ids", "--env", "V=a", "--", "true")):
+                     ("exec", "ids", "--env", "V=a", "--", *child("pass"))):
             self.ok(*args, env=self.U)
         # and an acknowledgement is no substitute for the string
         self.fails(3, "not_found", "reveal", "ids", "a", "--ack", "ids")
