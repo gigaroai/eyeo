@@ -42,7 +42,7 @@ Linux, macOS, Windows; Python 3.10+.
 
 ## Quick start
 
-    export EYEO_UNLOCK='house=a phrase you choose'      # your unlock phrase for the key "house"; eyeo stores it nowhere
+    export EYEO_UNLOCK='house=a string you choose'      # your unlock string for the key "house"; eyeo stores it nowhere
     eyeo keygen house                                    # make the key (once)
     printf %s 'tok-EXAMPLE-123' | eyeo set house ha.password -     # store a secret; it is hidden from here on
     eyeo set house ha.username bob --plain               # an ordinary, readable value
@@ -82,21 +82,21 @@ placeholder such as `[hidden:ha.password]`:
 Because eyeo assumes that whoever is reading was not looking for the secret -- typically an AI
 assistant working through your project. So a plain read shows `eyeo:hidden`, printing the real value
 takes a separate, deliberate command (`eyeo reveal`), and a new key will not work at all until you
-give it an unlock phrase. The safe path is the one you get without thinking about it. If that is
+give it an unlock string. The safe path is the one you get without thinking about it. If that is
 heavier than you need, you can opt out, on purpose and by name: `eyeo keygen house --unprotected`.
 eyeo will not make that choice for you.
 
 ## What it is not
 
 - **Not a vault.** It is a small tool for keeping secrets out of sight, not a secrets manager.
-- **Not access control.** Whoever can read the key file and knows the unlock phrase can decrypt.
+- **Not access control.** Whoever can read the key file and knows the unlock string can decrypt.
   That includes every program running as you.
 - **Not a scrubber for free text.** `mask` removes the exact values it has been told about. It
   does not go looking for secrets it has never seen.
 
-## If you lose the unlock phrase
+## If you lose the unlock string
 
-**The hidden values are gone.** eyeo keeps the phrase nowhere and cannot recover it; nobody can.
+**The hidden values are gone.** eyeo keeps the string nowhere and cannot recover it; nobody can.
 
 ## Credits
 

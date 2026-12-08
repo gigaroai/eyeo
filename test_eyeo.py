@@ -1614,10 +1614,10 @@ class TestKeygenDefault(PolicyBase):
         lines = block.splitlines()
         self.assertTrue(all(ln.startswith("    ") for ln in lines) and 5 <= len(lines) <= 6, block)
         script = "\n".join(lines)
-        for line in ("export EYEO_UNLOCK='house=a phrase you choose'", "eyeo keygen house ", "eyeo show house ",
+        for line in ("export EYEO_UNLOCK='house=a string you choose'", "eyeo keygen house ", "eyeo show house ",
                      "eyeo set house ha.password -", "eyeo exec house "):
             self.assertIn(line, script)
-        self.assertIn("export EYEO_UNLOCK='house=a phrase you choose'", eyeo.SHORT)
+        self.assertIn("export EYEO_UNLOCK='house=a string you choose'", eyeo.SHORT)
         self.assertIn("eyeo keygen house --unprotected", eyeo.SHORT)
         shim = self.root / "bin"
         shim.mkdir()

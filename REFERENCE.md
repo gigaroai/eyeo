@@ -130,7 +130,7 @@ and a store or key file written on one system opens on the others. What differs 
   with mode 0600 and a key file that others can read draws a warning. Windows has no such modes: who
   can read a store or a key file is decided by the permissions of the directory it is in.
 - Lists in `EYEO_PATH`, `EYEO_KEY_PATH` and `EYEO_UNLOCK_FILE` are separated by `;` instead of `:`.
-- In PowerShell the first line of the quick start is `$env:EYEO_UNLOCK = 'house=a phrase you choose'`,
+- In PowerShell the first line of the quick start is `$env:EYEO_UNLOCK = 'house=a string you choose'`,
   and `eyeo exec` runs a program directly, so use one that exists there in place of `sh -c`.
 - `eyeo link` needs the right to create symbolic links. An ordinary Windows account does not have it unless
   Developer Mode is on or the shell is elevated; without it `eyeo link` stops with exit 5 and changes nothing.

@@ -1787,7 +1787,7 @@ def report_error(e, fmt):
 
 SHORT = """eyeo -- hidden values inside ordinary JSON files. Reading never shows a secret; only `reveal` does.
 
-  export EYEO_UNLOCK='house=a phrase you choose'      a new key needs an unlock string (kept nowhere by eyeo) ...
+  export EYEO_UNLOCK='house=a string you choose'      a new key needs an unlock string (kept nowhere by eyeo) ...
   eyeo keygen house                                   ... or say `eyeo keygen house --unprotected`: key file alone
   eyeo ls                                   stores you can name
   eyeo ls STORE [PATH]                      what is in one (names and types, never values)
