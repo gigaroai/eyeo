@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:     # by hand, for a branch that is neither main nor a pull request
 
 permissions:
   contents: read
