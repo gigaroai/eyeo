@@ -38,7 +38,9 @@ to appear on a screen.
 
     pip install eyeo
 
-Linux, macOS, Windows; Python 3.10+.
+Linux, macOS, Windows; Python 3.10+. The package is on PyPI:
+[pypi.org/project/eyeo](https://pypi.org/project/eyeo/)
+[![PyPI version](https://img.shields.io/pypi/v/eyeo)](https://pypi.org/project/eyeo/)
 
 ## Quick start
 
